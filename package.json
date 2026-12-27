@@ -1,0 +1,13 @@
+{
+  "name": "bingo-habesha",
+  "version": "1.0.0",
+  "type": "module",
+  "main": "script1.js",
+  "scripts": {
+    "start": "node script1.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "ws": "^8.18.0"
+  }
+}
