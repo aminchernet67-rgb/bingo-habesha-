@@ -541,6 +541,100 @@ app.post("/api/reserve", async (req, res) => {
     client.release();
   }
 });
+app.post("/api/wallet/deposit", async (req, res) => {
+  const { playerId, amount, target = "play" } = req.body || {};
+  const numericAmount = Number(amount);
+
+  if (!playerId || !Number.isFinite(numericAmount) || numericAmount <= 0) {
+    return res.status(400).json({ ok: false, error: "Invalid deposit request" });
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+
+    const column = target === "main" ? "main_balance" : "balance";
+    const walletRes = await client.query(
+      `UPDATE wallets
+       SET ${column} = COALESCE(${column}, 0) + $1
+       WHERE player_id = $2
+       RETURNING player_id, balance, main_balance`,
+      [numericAmount, playerId]
+    );
+
+    if (walletRes.rowCount === 0) {
+      await client.query("ROLLBACK");
+      return res.status(404).json({ ok: false, error: "Wallet not found" });
+    }
+
+    await client.query(
+      `INSERT INTO wallet_transactions (player_id, type, amount, wallet_type, status)
+       VALUES ($1, 'CREDIT', $2, $3, 'COMPLETED')`,
+      [playerId, numericAmount, target.toUpperCase()]
+    );
+
+    await client.query("COMMIT");
+    const w = walletRes.rows[0];
+    return res.status(200).json({
+      ok: true,
+      playWalletBalance: Number(w.balance),
+      mainWalletBalance: Number(w.main_balance ?? 0)
+    });
+  } catch (err) {
+    try { await client.query("ROLLBACK"); } catch (_) {}
+    console.error("POST /api/wallet/deposit error:", err);
+    return res.status(500).json({ ok: false, error: "Deposit failed" });
+  } finally {
+    client.release();
+  }
+});
+
+app.post("/api/wallet/withdraw", async (req, res) => {
+  const { playerId, amount } = req.body || {};
+  const numericAmount = Number(amount);
+
+  if (!playerId || !Number.isFinite(numericAmount) || numericAmount <= 0) {
+    return res.status(400).json({ ok: false, error: "Invalid withdraw request" });
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+
+    const walletRes = await client.query(
+      `UPDATE wallets
+       SET main_balance = COALESCE(main_balance, 0) - $1
+       WHERE player_id = $2 AND COALESCE(main_balance, 0) >= $1
+       RETURNING player_id, balance, main_balance`,
+      [numericAmount, playerId]
+    );
+
+    if (walletRes.rowCount === 0) {
+      await client.query("ROLLBACK");
+      return res.status(400).json({ ok: false, error: "Insufficient MAIN WALLET balance" });
+    }
+
+    await client.query(
+      `INSERT INTO wallet_transactions (player_id, type, amount, wallet_type, status)
+       VALUES ($1, 'WITHDRAW', $2, 'MAIN', 'COMPLETED')`,
+      [playerId, numericAmount]
+    );
+
+    await client.query("COMMIT");
+    const w = walletRes.rows[0];
+    return res.status(200).json({
+      ok: true,
+      playWalletBalance: Number(w.balance),
+      mainWalletBalance: Number(w.main_balance ?? 0)
+    });
+  } catch (err) {
+    try { await client.query("ROLLBACK"); } catch (_) {}
+    console.error("POST /api/wallet/withdraw error:", err);
+    return res.status(500).json({ ok: false, error: "Withdraw failed" });
+  } finally {
+    client.release();
+  }
+});
 async function startServer() {
   await initDb();
   const res = await pool.query("SELECT NOW()");
