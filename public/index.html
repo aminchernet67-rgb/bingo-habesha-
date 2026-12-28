@@ -15,16 +15,18 @@
       --muted: #8fa6c2;
       --green: #16b364;
       --blue: #0ea5e9;
+      --taken-bg: #262f3b;
+      --taken-border: #3d4b5d;
     }
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
     body {
       margin: 0;
-      padding-bottom: 78px;
+      padding-bottom: 84px;
       font-family: system-ui, -apple-system, sans-serif;
       background: var(--bg);
       color: var(--text);
     }
-    .top-bar, .wallets, .brand-row, .stats, .section-head, .grid-wrap, #tabPanel {
+    .top-bar, .wallets, .brand-row, .stats, .section-head, .grid-wrap, .reserve-wrap, #tabPanel {
       max-width: 640px;
       margin: 0 auto;
     }
@@ -114,6 +116,33 @@
       border-color: var(--green);
       color: #fff;
     }
+    .bingo-card.taken {
+      background: var(--taken-bg);
+      border-color: var(--taken-border);
+      color: #7d8da1;
+      cursor: not-allowed;
+      opacity: 0.7;
+    }
+    .reserve-wrap {
+      padding: 12px 14px 0;
+    }
+    #reserveBtn {
+      width: 100%;
+      padding: 12px;
+      border-radius: 10px;
+      border: none;
+      background: var(--blue);
+      color: #fff;
+      font-size: 15px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    #reserveMsg {
+      margin-top: 8px;
+      font-size: 13px;
+      color: var(--muted);
+      min-height: 18px;
+    }
     #tabPanel {
       display: none;
       margin: 12px 14px;
@@ -190,6 +219,10 @@
     <div class="grid-wrap">
       <div class="cards-grid" id="cardsGrid"></div>
     </div>
+    <div class="reserve-wrap">
+      <button type="button" id="reserveBtn">Reserve Selected Cards</button>
+      <div id="reserveMsg"></div>
+    </div>
   </div>
 
   <div id="tabPanel">
@@ -212,6 +245,8 @@
     const TOTAL_CARDS = 120;
     const MAX_SELECT = 4;
     const selected = new Set();
+    const takenCards = new Set();
+    const cardButtons = new Map();
 
     const gridEl = document.getElementById("cardsGrid");
     const countEl = document.getElementById("selectedCount");
@@ -219,15 +254,31 @@
     const tabPanel = document.getElementById("tabPanel");
     const tabTitle = document.getElementById("tabTitle");
     const tabBody = document.getElementById("tabBody");
+    const reserveMsg = document.getElementById("reserveMsg");
+
+    function syncCardStates() {
+      cardButtons.forEach((btn, num) => {
+        const isTaken = takenCards.has(num);
+        btn.disabled = isTaken;
+        btn.classList.toggle("taken", isTaken);
+        if (isTaken && selected.has(num)) {
+          selected.delete(num);
+        }
+        btn.classList.toggle("selected", !isTaken && selected.has(num));
+      });
+      countEl.textContent = `${selected.size}/${MAX_SELECT}`;
+    }
 
     function renderCards() {
       gridEl.innerHTML = "";
+      cardButtons.clear();
       for (let i = 1; i <= TOTAL_CARDS; i++) {
         const btn = document.createElement("button");
         btn.type = "button";
         btn.className = "bingo-card";
         btn.textContent = i;
         btn.addEventListener("click", () => {
+          if (takenCards.has(i)) return;
           if (selected.has(i)) {
             selected.delete(i);
             btn.classList.remove("selected");
@@ -238,8 +289,18 @@
           }
           countEl.textContent = `${selected.size}/${MAX_SELECT}`;
         });
+        cardButtons.set(i, btn);
         gridEl.appendChild(btn);
       }
+      syncCardStates();
+    }
+
+    function applyReservedList(cards) {
+      takenCards.clear();
+      if (Array.isArray(cards)) {
+        cards.forEach((n) => takenCards.add(Number(n)));
+      }
+      syncCardStates();
     }
 
     function openTab(tab) {
@@ -254,10 +315,12 @@
       tabPanel.style.display = "block";
       if (tab === "ticket") {
         const list = Array.from(selected);
+        const takenList = Array.from(takenCards);
         tabTitle.textContent = "የተያዙ ካርዶች (Tickets)";
-        tabBody.innerHTML = list.length
-          ? `የመረጥካቸው ካርዶች: <b>${list.join(", ")}</b> (${list.length}/${MAX_SELECT})`
-          : "እስካሁን ካርድ አልመረጥክም። ከHome እስከ 4 ካርድ ምረጥ።";
+        tabBody.innerHTML = `
+          <div>የተመረጡ (ገና ያልተያዙ): <b>${list.length ? list.join(", ") : "የለም"}</b> (${list.length}/${MAX_SELECT})</div>
+          <div style="margin-top:6px;">በአጠቃላይ የተያዙ ካርዶች: <b>${takenList.length ? takenList.join(", ") : "የለም"}</b></div>
+        `;
       } else if (tab === "wallet") {
         const play = document.getElementById("playBalance").textContent;
         const main = document.getElementById("mainBalance").textContent;
@@ -282,10 +345,44 @@
     document.getElementById("btnAm").addEventListener("click", () => {
       document.getElementById("brandTitle").textContent = "ቢንጎ ሐበሻ";
       document.getElementById("lblPick").textContent = "ካርድ ይምረጡ (10 ብር)";
+      document.getElementById("reserveBtn").textContent = "Reserve Selected Cards";
     });
     document.getElementById("btnEn").addEventListener("click", () => {
       document.getElementById("brandTitle").textContent = "Bingo Habesha";
       document.getElementById("lblPick").textContent = "Pick Cards (10 ETB)";
+      document.getElementById("reserveBtn").textContent = "Reserve Selected Cards";
+    });
+
+    document.getElementById("reserveBtn").addEventListener("click", async () => {
+      const cards = Array.from(selected);
+      if (!cards.length) {
+        reserveMsg.textContent = "መጀመሪያ ቢያንስ 1 ካርድ ምረጥ።";
+        return;
+      }
+
+      const phone = document.getElementById("userPhone").textContent.trim();
+      try {
+        const res = await fetch("/api/reserve", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-user-phone": phone,
+          },
+          body: JSON.stringify({ cards }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          if (Array.isArray(data.reservedCards)) applyReservedList(data.reservedCards);
+          reserveMsg.textContent = data.error || "ማስያዝ አልተሳካም።";
+          return;
+        }
+        applyReservedList(data.reservedCards || cards);
+        selected.clear();
+        syncCardStates();
+        reserveMsg.textContent = `ተይዟል: ${cards.join(", ")}`;
+      } catch {
+        reserveMsg.textContent = "የኔትወርክ ስህተት አጋጥሟል።";
+      }
     });
 
     let remaining = 43;
@@ -307,6 +404,27 @@
         if (data.mainBalance !== undefined) document.getElementById("mainBalance").textContent = Number(data.mainBalance).toFixed(2);
       })
       .catch(() => {});
+
+    fetch("/api/game-state")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((st) => {
+        if (!st) return;
+        if (Array.isArray(st.reservedCards)) applyReservedList(st.reservedCards);
+      })
+      .catch(() => {});
+
+    try {
+      const proto = location.protocol === "https:" ? "wss:" : "ws:";
+      const ws = new WebSocket(`${proto}//${location.host}`);
+      ws.onmessage = (event) => {
+        try {
+          const msg = JSON.parse(event.data);
+          if (msg.type === "reserved" && Array.isArray(msg.cards)) {
+            applyReservedList(msg.cards);
+          }
+        } catch {}
+      };
+    } catch {}
 
     renderCards();
   </script>
