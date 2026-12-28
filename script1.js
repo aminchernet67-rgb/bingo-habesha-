@@ -863,6 +863,42 @@ app.get("/api/game-state", (req, res) => {
     lastNumber: typeof lastNumber !== "undefined" ? lastNumber : null,
   });
 });
+const reservedCards = new Set();
+
+app.post("/api/reserve", (req, res) => {
+  try {
+    const cards = Array.isArray(req.body?.cards) ? req.body.cards : [];
+    const normalized = cards
+      .map((n) => Number(n))
+      .filter((n) => Number.isInteger(n) && n >= 1 && n <= 120);
+
+    if (!normalized.length || normalized.length > 4) {
+      return res.status(400).json({ ok: false, error: "Select 1 to 4 valid cards." });
+    }
+
+    const conflict = normalized.find((n) => reservedCards.has(n));
+    if (conflict) {
+      return res.status(409).json({ ok: false, error: `Card ${conflict} is already taken.` });
+    }
+
+    normalized.forEach((n) => reservedCards.add(n));
+
+    if (typeof wss !== "undefined") {
+      const payload = JSON.stringify({
+        type: "reserved",
+        cards: Array.from(reservedCards),
+      });
+      wss.clients.forEach((client) => {
+        if (client.readyState === 1) client.send(payload);
+      });
+    }
+
+    return res.json({ ok: true, reservedCards: Array.from(reservedCards) });
+  } catch (err) {
+    console.error("POST /api/reserve error:", err);
+    return res.status(500).json({ ok: false, error: "Server error" });
+  }
+});
 async function startServer() {
   await initDb();
   const res = await pool.query("SELECT NOW()");
