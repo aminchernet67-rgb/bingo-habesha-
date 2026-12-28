@@ -566,12 +566,11 @@ app.post("/api/wallet/deposit", async (req, res) => {
       return res.status(404).json({ ok: false, error: "Wallet not found" });
     }
 
-    await client.query(
-      `INSERT INTO wallet_transactions (player_id, type, amount, wallet_type, status)
-       VALUES ($1, 'CREDIT', $2, $3, 'COMPLETED')`,
-      [playerId, numericAmount, target.toUpperCase()]
-    );
-
+   await client.query(
+  `INSERT INTO public.wallet_transactions (player_id, tx_type, amount, wallet_target, status)
+   VALUES ($1, 'CREDIT', $2, $3, 'COMPLETED')`,
+  [playerId, numericAmount, target.toUpperCase()]
+); 
     await client.query("COMMIT");
     const w = walletRes.rows[0];
     return res.status(200).json({
