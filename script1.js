@@ -438,10 +438,109 @@ app.get("/api/game-state", (req, res) => {
     lastNumber: typeof lastNumber !== "undefined" ? lastNumber : null,
   });
 });
-const reservedCards = new Set();
+app.post("/api/reserve", async (req, res) => {
+  const CARD_PRICE_ETB = 10;
+  const playerId = req.body?.playerId || req.user?.id;
+  const cards = Array.isArray(req.body?.cards) ? req.body.cards : [];
 
-app.post("/api/reserve", (req, res) => {
+  const uniqueCards = [...new Set(cards.map((n) => Number(n)))].filter(
+    (n) => Number.isInteger(n) && n >= 1 && n <= 120
+  );
+
+  if (!playerId) {
+    return res.status(401).json({ ok: false, error: "የተጫዋች መለያ ያስፈልጋል።" });
+  }
+
+  if (!uniqueCards.length || uniqueCards.length > 4 || uniqueCards.length !== cards.length) {
+    return res.status(400).json({ ok: false, error: "Select 1 to 4 unique valid cards." });
+  }
+
+  const totalCost = uniqueCards.length * CARD_PRICE_ETB;
+  const client = await pool.connect();
+
   try {
+    await client.query("BEGIN");
+
+    const walletRes = await client.query(
+      `UPDATE wallets
+          SET balance = balance - $1
+        WHERE user_id = $2
+          AND balance >= $1
+      RETURNING balance`,
+      [totalCost, playerId]
+    );
+
+    if (walletRes.rowCount === 0) {
+      await client.query("ROLLBACK");
+      return res.status(400).json({
+        ok: false,
+        error: `በቂ የPLAY WALLET ቀሪ ሂሳብ የለም። የሚያስፈልገው: ${totalCost} ብር።`,
+      });
+    }
+
+    const inserted = [];
+    for (const cardNo of uniqueCards) {
+      const ins = await client.query(
+        `INSERT INTO reserved_cards (card_number, player_id)
+         VALUES ($1, $2)
+         ON CONFLICT (card_number) DO NOTHING
+         RETURNING card_number`,
+        [cardNo, playerId]
+      );
+      if (ins.rowCount === 1) inserted.push(ins.rows[0].card_number);
+    }
+
+    if (inserted.length !== uniqueCards.length) {
+      const taken = uniqueCards.filter((c) => !inserted.includes(c));
+      await client.query("ROLLBACK");
+      return res.status(409).json({
+        ok: false,
+        error: `Card ${taken.join(", ")} is already taken.`,
+        conflicts: taken,
+      });
+    }
+
+    await client.query(
+      `INSERT INTO wallet_transactions (user_id, amount, type, reason)
+       VALUES ($1, $2, 'DEBIT', $3)`,
+      [playerId, -totalCost, `Reserve cards: ${uniqueCards.join(",")}`]
+    );
+
+    await client.query("COMMIT");
+
+    const allReservedRes = await pool.query(
+      `SELECT card_number FROM reserved_cards ORDER BY card_number ASC`
+    );
+    const allReserved = allReservedRes.rows.map((r) => r.card_number);
+
+    if (typeof wss !== "undefined") {
+      const payload = JSON.stringify({
+        type: "reserved",
+        cards: allReserved,
+        playerId,
+      });
+      wss.clients.forEach((clientWs) => {
+        if (clientWs.readyState === 1) clientWs.send(payload);
+      });
+    }
+
+    return res.json({
+      ok: true,
+      reserved: uniqueCards,
+      reservedCards: allReserved,
+      chargedEtb: totalCost,
+      playWalletBalance: Number(walletRes.rows[0].balance),
+    });
+  } catch (err) {
+    try {
+      await client.query("ROLLBACK");
+    } catch (_) {}
+    console.error("POST /api/reserve error:", err);
+    return res.status(500).json({ ok: false, error: "Server error" });
+  } finally {
+    client.release();
+  }
+});
     const cards = Array.isArray(req.body?.cards) ? req.body.cards : [];
     const normalized = cards
       .map((n) => Number(n))
@@ -469,9 +568,14 @@ app.post("/api/reserve", (req, res) => {
     }
 
     return res.json({ ok: true, reservedCards: Array.from(reservedCards) });
-  } catch (err) {
+} catch (err) {
+    try {
+      await client.query("ROLLBACK");
+    } catch (_) {}
     console.error("POST /api/reserve error:", err);
     return res.status(500).json({ ok: false, error: "Server error" });
+  } finally {
+    client.release();
   }
 });
 async function startServer() {
