@@ -838,7 +838,31 @@ wss.on("connection", ws => {
   state: publicState()
  }));
 });
+app.get("/api/me", async (req, res) => {
+  try {
+    const phone = req.header("x-user-phone") || "0912819685";
+    return res.json({
+      name: "Dev",
+      phone,
+      playBalance: 5.0,
+      mainBalance: 0.0,
+    });
+  } catch (err) {
+    console.error("GET /api/me error:", err);
+    return res.status(500).json({ ok: false, error: "Server error" });
+  }
+});
 
+app.get("/api/game-state", (req, res) => {
+  res.json({
+    stake: 8.0,
+    ticketPrice: 10,
+    maxSelect: 4,
+    gameStarted: typeof gameStarted !== "undefined" ? gameStarted : false,
+    calledNumbers: typeof calledNumbers !== "undefined" ? calledNumbers : [],
+    lastNumber: typeof lastNumber !== "undefined" ? lastNumber : null,
+  });
+});
 async function startServer() {
   await initDb();
   const res = await pool.query("SELECT NOW()");
