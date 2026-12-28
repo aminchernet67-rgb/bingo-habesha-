@@ -3,13 +3,17 @@ import express from "express";
 import { createServer } from "http";
 import { WebSocketServer } from "ws";
 import crypto from "crypto";
+import path from "path";
+import { fileURLToPath } from "url";
 import { pool, initDb } from "./db.js";
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 const app = express();
 const server = createServer(app);
 const wss = new WebSocketServer({ server });
 
 app.use(express.json({ limit: "20kb" }));
-
+app.use(express.static(path.join(__dirname, "public")));
 const PORT = Number(process.env.PORT || 3000);
 const ADMIN_PASSWORD =
   process.env.ADMIN_PASSWORD || "Bingo2026@ChangeMe";
