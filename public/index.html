@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="am">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>BINGO HABESHA</title>
+  <style>
+    :root {
+      --bg: #080d14;
+      --surface: #111b27;
+      --surface-2: #172434;
+      --border: #263a52;
+      --text: #eef5ff;
+      --muted: #8fa6c2;
+      --green: #16b364;
+      --green-soft: rgba(22, 179, 100, 0.16);
+      --amber: #f59e0b;
+      --amber-soft: rgba(245, 158, 11, 0.16);
+      --blue: #0ea5e9;
+      --red: #ef4444;
+    }
+
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding-bottom: 84px;
+    }
+
+    .app {
+      max-width: 480px;
+      margin: 0 auto;
+      padding: 12px 12px 24px;
+    }
+
+    /* Top profile & wallets */
+    .top-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+
+    .profile {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .avatar {
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      background: #1d3550;
+      display: grid;
+      place-items: center;
+      font-size: 20px;
+      border: 1px solid var(--border);
+    }
+
+    .profile-name { font-weight: 700; font-size: 15px; line-height: 1.15; }
+    .profile-phone { font-size: 12px; color: var(--muted); }
+
+    .wallets {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      min-width: 175px;
+    }
+
+    .wallet-pill {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 5px 10px;
+      border-radius: 8px;
+      font-size: 11px;
+      font-weight: 700;
+      border: 1px solid transparent;
+    }
+
+    .wallet-play {
+      background: var(--green-soft);
+      border-color: rgba(22, 179, 100, 0.45);
+      color: #4ade80;
+    }
+
+    .wallet-main {
+      background: var(--amber-soft);
+      border-color: rgba(245, 158, 11, 0.45);
+      color: #fbbf24;
+    }
+
+    .wallet-pill span:last-child {
+      color: var(--text);
+      font-size: 13px;
+      margin-left: 10px;
+    }
+
+    /* Brand + Lang toggle */
+    .brand-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin: 8px 0 14px;
+    }
+
+    .brand-title {
+      margin: 0;
+      font-size: 30px;
+      font-weight: 900;
+      letter-spacing: 1px;
+      color: #22c55e;
+      text-shadow: 0 0 18px rgba(34, 197, 94, 0.25);
+    }
+
+    .brand-sub {
+      font-size: 11px;
+      letter-spacing: 3px;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+
+    .lang-switch {
+      display: flex;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+    }
+
+    .lang-switch button {
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      font-weight: 800;
+      padding: 7px 12px;
+      cursor: pointer;
+    }
+
+    .lang-switch button.active {
+      background: #16a34a;
+      color: #fff;
+    }
+
+    /* Status cards */
+    .status-grid {
+      display: grid;
+      grid-template-columns: 1fr 1.1fr 1fr;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+
+    .status-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px 8px;
+      text-align: center;
+    }
+
+    .status-card.highlight {
+      border-color: #38bdf8;
+      box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.25) inset;
+    }
+
+    .status-label { font-size: 11px; color: var(--muted); margin-bottom: 4px; }
+    .status-value { font-size: 20px; font-weight: 800; color: #38bdf8; }
+    .status-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+
+    /* Section header */
+    .section-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+
+    .section-title { font-size: 15px; font-weight: 800; }
+
+    .ticket-badge {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: #38bdf8;
+      padding: 5px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    .ticket-badge strong { color: #fbbf24; margin-left: 4px; }
+
+    /* Card grid */
+    .card-grid {
+      display: grid;
+      grid-template-columns: repeat(10, 1fr);
+      gap: 5px;
+    }
+
+    .bingo-card {
+      aspect-ratio: 1 / 1;
+      border-radius: 7px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 700;
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+    }
+
+    .bingo-card.selected {
+      background: #16a34a;
+      border-color: #4ade80;
+      color: #fff;
+    }
+
+    /* Floating LIVE pill */
+    .live-fab {
+      position: fixed;
+      right: 16px;
+      bottom: 86px;
+      width: 78px;
+      height: 78px;
+      border-radius: 50%;
+      border: 2px solid #38bdf8;
+      background: radial-gradient(circle at top, #173452, #0b1624);
+      color: #fff;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 10px 24px rgba(0, 0, 0, 0.55);
+      cursor: pointer;
+      z-index: 20;
+    }
+
+    .live-dot {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 10px;
+      font-weight: 800;
+      color: #f87171;
+    }
+
+    .live-dot::before {
+      content: "";
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--red);
+    }
+
+    .live-amount { font-size: 14px; font-weight: 900; color: #38bdf8; line-height: 1.1; margin-top: 2px; }
+    .live-currency { font-size: 9px; color: var(--muted); }
+
+    /* Bottom nav */
+    .bottom-nav {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      background: #0c1522;
+      border-top: 1px solid var(--border);
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      padding: 6px 4px 10px;
+      z-index: 30;
+    }
+
+    .nav-btn {
+      background: transparent;
+      border: 0;
+      color: var(--muted);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 3px;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .nav-btn.active { color: #38bdf8; }
+    .nav-icon { font-size: 18px; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header class="top-bar">
+      <div class="profile">
+        <div class="avatar">👤</div>
+        <div>
+          <div class="profile-name" id="userName">Dev</div>
+          <div class="profile-phone" id="userPhone">0912819685</div>
+        </div>
+      </div>
+
+      <div class="wallets">
+        <div class="wallet-pill wallet-play">
+          <span data-i18n="playWallet">PLAY WALLET</span>
+          <span id="playBalance">5.00</span>
+        </div>
+        <div class="wallet-pill wallet-main">
+          <span data-i18n="mainWallet">MAIN WALLET</span>
+          <span id="mainBalance">0.00</span>
+        </div>
+      </div>
+    </header>
+
+    <section class="brand-row">
+      <div>
+        <h1 class="brand-title" id="brandTitle">ቢንጎ ሐበሻ</h1>
+        <div class="brand-sub">BINGO HABESHA</div>
+      </div>
+      <div class="lang-switch">
+        <button id="btnAm" class="active" type="button">AM</button>
+        <button id="btnEn" type="button">EN</button>
+      </div>
+    </section>
+
+    <section class="status-grid">
+      <div class="status-card">
+        <div class="status-label" data-i18n="startingIn">ጨዋታው ሊጀምር ነው</div>
+        <div class="status-value" id="countdown">00:43</div>
+      </div>
+      <div class="status-card highlight">
+        <div class="status-label" data-i18n="stake">ደረሻ</div>
+        <div class="status-value" id="stakeAmount">8.00</div>
+        <div class="status-sub">ETB</div>
+      </div>
+      <div class="status-card">
+        <div class="status-label" data-i18n="waitTurn">የደረሻ ቦታ በትዕግስት ይጠብቁ</div>
+        <div class="status-value">⏳</div>
+      </div>
+    </section>
+
+    <section class="section-row">
+      <div class="section-title" data-i18n="pickCard">ካርቴላ ይምረጡ (10 ብር)</div>
+      <div class="ticket-badge">
+        <span data-i18n="boughtTickets">የተያዙ ካርዶች: 1</span>
+        <strong id="selectedCount">0/4</strong>
+      </div>
+    </section>
+
+    <section class="card-grid" id="cardGrid"></section>
+  </div>
+
+  <button class="live-fab" id="liveBtn" type="button">
+    <div class="live-dot">LIVE</div>
+    <div class="live-amount">8.00</div>
+    <div class="live-currency">ETB</div>
+  </button>
+
+  <nav class="bottom-nav">
+    <button class="nav-btn active" data-tab="home" type="button">
+      <span class="nav-icon">🏠</span>
+      <span>Home</span>
+    </button>
+    <button class="nav-btn" data-tab="ticket" type="button">
+      <span class="nav-icon">🎟️</span>
+      <span>Ticket</span>
+    </button>
+    <button class="nav-btn" data-tab="wallet" type="button">
+      <span class="nav-icon">💰</span>
+      <span>Wallet</span>
+    </button>
+    <button class="nav-btn" data-tab="rank" type="button">
+      <span class="nav-icon">🏆</span>
+      <span>Rank</span>
+    </button>
+    <button class="nav-btn" data-tab="profile" type="button">
+      <span class="nav-icon">👤</span>
+      <span>Profile</span>
+    </button>
+  </nav>
+
+  <script>
+    const i18n = {
+      am: {
+        brandTitle: "ቢንጎ ሐበሻ",
+        playWallet: "PLAY WALLET",
+        mainWallet: "MAIN WALLET",
+        startingIn: "ጨዋታው ሊጀምር ነው",
+        stake: "ደረሻ",
+        waitTurn: "የደረሻ ቦታ በትዕግስት ይጠብቁ",
+        pickCard: "ካርቴላ ይምረጡ (10 ብር)",
+        boughtTickets: "የተያዙ ካርዶች: 1",
+      },
+      en: {
+        brandTitle: "BINGO HABESHA",
+        playWallet: "PLAY WALLET",
+        mainWallet: "MAIN WALLET",
+        startingIn: "STARTING IN",
+        stake: "STAKE",
+        waitTurn: "WAIT FOR YOUR TURN",
+        pickCard: "PICK A CARD (10 ETB)",
+        boughtTickets: "BOUGHT TICKETS: 1",
+      },
+    };
+
+    const MAX_SELECT = 4;
+    const TOTAL_CARDS = 120;
+    const selected = new Set();
+
+    const gridEl = document.getElementById("cardGrid");
+    const countEl = document.getElementById("selectedCount");
+
+    function renderCards() {
+      gridEl.innerHTML = "";
+      for (let i = 1; i <= TOTAL_CARDS; i++) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "bingo-card";
+        btn.textContent = i;
+        btn.addEventListener("click", () => {
+          if (selected.has(i)) {
+            selected.delete(i);
+            btn.classList.remove("selected");
+          } else {
+            if (selected.size >= MAX_SELECT) return;
+            selected.add(i);
+            btn.classList.add("selected");
+          }
+          countEl.textContent = `${selected.size}/${MAX_SELECT}`;
+        });
+        gridEl.appendChild(btn);
+      }
+    }
+
+    function setLang(lang) {
+      document.getElementById("btnAm").classList.toggle("active", lang === "am");
+      document.getElementById("btnEn").classList.toggle("active", lang === "en");
+      document.getElementById("brandTitle").textContent = i18n[lang].brandTitle;
+      document.querySelectorAll("[data-i18n]").forEach((el) => {
+        const key = el.getAttribute("data-i18n");
+        if (i18n[lang][key]) el.textContent = i18n[lang][key];
+      });
+    }
+
+    document.getElementById("btnAm").addEventListener("click", () => setLang("am"));
+    document.getElementById("btnEn").addEventListener("click", () => setLang("en"));
+
+    // Countdown demo (43s)
+    let remaining = 43;
+    const countdownEl = document.getElementById("countdown");
+    setInterval(() => {
+      remaining = remaining > 0 ? remaining - 1 : 43;
+      const mins = String(Math.floor(remaining / 60)).padStart(2, "0");
+      const secs = String(remaining % 60).padStart(2, "0");
+      countdownEl.textContent = `${mins}:${secs}`;
+    }, 1000);
+
+    // Bottom nav active state
+    document.querySelectorAll(".nav-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".nav-btn").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+      });
+    });
+
+    renderCards();
+
+    // Optional: hydrate user/wallets from backend if available
+    fetch("/api/me").then((r) => (r.ok ? r.json() : null)).then((data) => {
+      if (!data) return;
+      if (data.name) document.getElementById("userName").textContent = data.name;
+      if (data.phone) document.getElementById("userPhone").textContent = data.phone;
+      if (data.playBalance !== undefined) document.getElementById("playBalance").textContent = Number(data.playBalance).toFixed(2);
+      if (data.mainBalance !== undefined) document.getElementById("mainBalance").textContent = Number(data.mainBalance).toFixed(2);
+    }).catch(() => {});
+  </script>
+</body>
+</html>
