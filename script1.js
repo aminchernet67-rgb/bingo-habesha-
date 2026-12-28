@@ -612,13 +612,13 @@ app.post("/api/wallet/withdraw", async (req, res) => {
       return res.status(400).json({ ok: false, error: "Insufficient MAIN WALLET balance" });
     }
 
-    await client.query(
-      `INSERT INTO wallet_transactions (player_id, type, amount, wallet_type, status)
-       VALUES ($1, 'WITHDRAW', $2, 'MAIN', 'COMPLETED')`,
-      [playerId, numericAmount]
-    );
+ await client.query(
+  `INSERT INTO public.wallet_transactions (player_id, tx_type, amount, wallet_target, status)
+   VALUES ($1, 'WITHDRAW', $2, 'MAIN', 'COMPLETED')`,
+  [playerId, numericAmount]
+);
 
-    await client.query("COMMIT");
+  await client.query("COMMIT");
     const w = walletRes.rows[0];
     return res.status(200).json({
       ok: true,
