@@ -505,7 +505,6 @@ app.post("/api/reserve", async (req, res) => {
    VALUES ($1, 'DEBIT', $2, $3, 'COMPLETED')`,
   [playerId, Math.abs(Number(totalCost)), "RESERVE"]
 );
-    );
 
     await client.query("COMMIT");
 
