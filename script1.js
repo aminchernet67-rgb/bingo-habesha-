@@ -500,12 +500,11 @@ app.post("/api/reserve", async (req, res) => {
       });
     }
 
-    await client.query(
-  `INSERT INTO wallet_transactions (player_id, tx_type, amount, wallet_target, status)
-   VALUES ($1, 'DEBIT', $2, $3, 'COMPLETED')`,
-  [playerId, Math.abs(Number(totalCost)), "RESERVE"]
-);
-
+   await client.query(
+  `INSERT INTO public.wallet_transactions (player_id, tx_type, amount, wallet_target, status)
+   VALUES ($1, 'CREDIT', $2, $3, 'COMPLETED')`,
+  [playerId, numericAmount, target.toUpperCase()]
+); 
     await client.query("COMMIT");
 
     const allReservedRes = await pool.query(
