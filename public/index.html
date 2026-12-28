@@ -439,6 +439,75 @@
     } catch {}
 
     renderCards();
+  (function initWalletControls() {
+  const API_BASE = window.location.origin.includes("railway.app")
+    ? window.location.origin
+    : "https://bingo-habesha-production.up.railway.app";
+
+  const amountInput = document.getElementById("walletAmountInput");
+  const depositBtn = document.getElementById("depositBtn");
+  const withdrawBtn = document.getElementById("withdrawBtn");
+  const statusMsg = document.getElementById("walletStatusMsg");
+
+  function getPlayerId() {
+    return (
+      window.currentPlayerId ||
+      document.getElementById("userPhone")?.textContent?.trim() ||
+      localStorage.getItem("playerId") ||
+      "0912819685"
+    );
+  }
+
+  function updateWalletText(data) {
+    const playEl = document.getElementById("playBalance");
+    const mainEl = document.getElementById("mainBalance");
+    if (playEl && Number.isFinite(Number(data.playWalletBalance))) {
+      playEl.textContent = Number(data.playWalletBalance).toFixed(2);
+    }
+    if (mainEl && Number.isFinite(Number(data.mainWalletBalance))) {
+      mainEl.textContent = Number(data.mainWalletBalance).toFixed(2);
+    }
+    if (typeof window.refreshWalletUI === "function") window.refreshWalletUI(data);
+    if (typeof window.loadWallet === "function") window.loadWallet();
+  }
+
+  async function runWalletAction(path, extraBody = {}) {
+    const amount = Number(amountInput?.value);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      if (statusMsg) statusMsg.textContent = "እባክህ ከ0 በላይ የሆነ መጠን አስገባ።";
+      return;
+    }
+    const playerId = getPlayerId();
+    if (depositBtn) depositBtn.disabled = true;
+    if (withdrawBtn) withdrawBtn.disabled = true;
+    if (statusMsg) statusMsg.textContent = "በመስራት ላይ...";
+    try {
+      const res = await fetch(`${API_BASE}${path}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ playerId, amount, ...extraBody })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) {
+        const errText = data.error || `Error ${res.status}`;
+        if (statusMsg) statusMsg.textContent = errText;
+        alert(errText);
+        return;
+      }
+      updateWalletText(data);
+      if (amountInput) amountInput.value = "";
+      if (statusMsg) statusMsg.textContent = "ተሳክቷል (PostgreSQL ተዘምኗል)።";
+    } catch (_) {
+      if (statusMsg) statusMsg.textContent = "የኔትወርክ ስህተት አጋጥሟል።";
+    } finally {
+      if (depositBtn) depositBtn.disabled = false;
+      if (withdrawBtn) withdrawBtn.disabled = false;
+    }
+  }
+
+  depositBtn?.addEventListener("click", () => runWalletAction("/api/wallet/deposit", { target: "play" }));
+  withdrawBtn?.addEventListener("click", () => runWalletAction("/api/wallet/withdraw"));
   </script>
+  })();
 </body>
 </html>
