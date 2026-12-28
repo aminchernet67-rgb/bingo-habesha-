@@ -586,7 +586,122 @@ app.post("/api/wallet/deposit", async (req, res) => {
     client.release();
   }
 });
+app.post("/api/wallet/deposit/init", async (req, res) => {
+  const { playerId, amount, walletTarget = "PLAY" } = req.body || {};
+  const numericAmount = Number(amount);
+  const target = String(walletTarget).toUpperCase() === "MAIN" ? "MAIN" : "PLAY";
 
+  if (!playerId || !Number.isFinite(numericAmount) || numericAmount <= 0) {
+    return res.status(400).json({ ok: false, error: "Invalid deposit request" });
+  }
+
+  const reference = `DEP-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const client = await pool.connect();
+
+  try {
+    await client.query("BEGIN");
+    await client.query(
+      `INSERT INTO public.wallet_transactions
+         (player_id, tx_type, amount, wallet_target, status, reference)
+       VALUES ($1, 'CREDIT', $2, $3, 'PENDING', $4)`,
+      [playerId, numericAmount, target, reference]
+    );
+    await client.query("COMMIT");
+
+    return res.status(201).json({
+      ok: true,
+      status: "PENDING",
+      reference,
+      amount: numericAmount,
+      walletTarget: target
+    });
+  } catch (err) {
+    try { await client.query("ROLLBACK"); } catch (_) {}
+    console.error("POST /api/wallet/deposit/init error:", err);
+    return res.status(500).json({ ok: false, error: "Failed to create pending deposit" });
+  } finally {
+    client.release();
+  }
+});
+
+app.post("/api/wallet/deposit/callback", async (req, res) => {
+  const { reference, status } = req.body || {};
+  const secret = req.headers["x-webhook-secret"];
+
+  if (!process.env.PAYMENT_WEBHOOK_SECRET || secret !== process.env.PAYMENT_WEBHOOK_SECRET) {
+    return res.status(401).json({ ok: false, error: "Unauthorized callback" });
+  }
+  if (!reference) {
+    return res.status(400).json({ ok: false, error: "Missing reference" });
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+
+    const txRes = await client.query(
+      `SELECT id, player_id, amount, wallet_target, status
+       FROM public.wallet_transactions
+       WHERE reference = $1
+       FOR UPDATE`,
+      [reference]
+    );
+
+    if (txRes.rowCount === 0) {
+      await client.query("ROLLBACK");
+      return res.status(404).json({ ok: false, error: "Transaction not found" });
+    }
+
+    const tx = txRes.rows[0];
+    if (tx.status === "COMPLETED") {
+      await client.query("COMMIT");
+      return res.status(200).json({ ok: true, idempotent: true, status: "COMPLETED" });
+    }
+
+    if (status !== "SUCCESS") {
+      await client.query(
+        `UPDATE public.wallet_transactions SET status = 'FAILED' WHERE id = $1`,
+        [tx.id]
+      );
+      await client.query("COMMIT");
+      return res.status(200).json({ ok: true, status: "FAILED" });
+    }
+
+    const col = tx.wallet_target === "MAIN" ? "main_balance" : "balance";
+    const walletRes = await client.query(
+      `UPDATE public.wallets
+       SET ${col} = COALESCE(${col}, 0) + $1
+       WHERE player_id = $2
+       RETURNING player_id, balance, main_balance`,
+      [tx.amount, tx.player_id]
+    );
+
+    if (walletRes.rowCount === 0) {
+      await client.query("ROLLBACK");
+      return res.status(404).json({ ok: false, error: "Wallet not found" });
+    }
+
+    await client.query(
+      `UPDATE public.wallet_transactions SET status = 'COMPLETED' WHERE id = $1`,
+      [tx.id]
+    );
+    await client.query("COMMIT");
+
+    const w = walletRes.rows[0];
+    return res.status(200).json({
+      ok: true,
+      status: "COMPLETED",
+      playWalletBalance: Number(w.balance),
+      mainWalletBalance: Number(w.main_balance)
+    });
+  } catch (err) {
+    try { await client.query("ROLLBACK"); } catch (_) {}
+    console.error("POST /api/wallet/deposit/callback error:", err);
+    return res.status(500).json({ ok: false, error: "Callback processing failed" });
+  } finally {
+    client.release();
+  }
+});
 app.post("/api/wallet/withdraw", async (req, res) => {
   const { playerId, amount } = req.body || {};
   const numericAmount = Number(amount);
