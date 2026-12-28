@@ -501,9 +501,10 @@ app.post("/api/reserve", async (req, res) => {
     }
 
     await client.query(
-      `INSERT INTO wallet_transactions (user_id, amount, type, reason)
-       VALUES ($1, $2, 'DEBIT', $3)`,
-      [playerId, -totalCost, `Reserve cards: ${uniqueCards.join(",")}`]
+  `INSERT INTO wallet_transactions (player_id, tx_type, amount, wallet_target, status)
+   VALUES ($1, 'DEBIT', $2, $3, 'COMPLETED')`,
+  [playerId, Math.abs(Number(totalCost)), "RESERVE"]
+);
     );
 
     await client.query("COMMIT");
