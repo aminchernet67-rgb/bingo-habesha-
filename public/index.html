@@ -187,7 +187,19 @@
       <div class="wallet-val"><span id="mainBalance">0.00</span> ETB</div>
     </div>
   </div>
-
+<div id="walletActions" style="max-width:640px;margin:0 auto 12px;padding:0 14px;display:flex;gap:8px;flex-wrap:wrap;">
+  <input
+    id="walletAmountInput"
+    type="number"
+    min="1"
+    step="1"
+    placeholder="Amount (ETB)"
+    style="flex:1;min-width:120px;padding:8px 10px;border-radius:8px;border:1px solid #263a52;background:#111b27;color:#eef5ff;"
+  />
+  <button id="depositBtn" type="button" style="padding:8px 14px;border-radius:8px;border:none;background:#16b364;color:#fff;font-weight:600;cursor:pointer;">Deposit</button>
+  <button id="withdrawBtn" type="button" style="padding:8px 14px;border-radius:8px;border:none;background:#dc2626;color:#fff;font-weight:600;cursor:pointer;">Withdraw</button>
+  <div id="walletStatusMsg" style="width:100%;font-size:13px;color:#8fa6c2;"></div>
+</div>
   <div class="brand-row">
     <strong id="brandTitle">ቢንጎ ሐበሻ</strong>
     <div class="lang-btns">
