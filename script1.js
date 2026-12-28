@@ -3,7 +3,7 @@ import express from "express";
 import { createServer } from "http";
 import { WebSocketServer } from "ws";
 import crypto from "crypto";
-
+import { pool, initDb } from "./db.js";
 const app = express();
 const server = createServer(app);
 const wss = new WebSocketServer({ server });
@@ -835,8 +835,17 @@ wss.on("connection", ws => {
  }));
 });
 
-server.listen(PORT, "0.0.0.0", () => {
- console.log(
-  "Bingo Habesha server running on port " + PORT
- );
+async function startServer() {
+  await initDb();
+  const res = await pool.query("SELECT NOW()");
+  console.log("Connected to PostgreSQL:", res.rows[0].now);
+
+  server.listen(PORT, "0.0.0.0", () => {
+    console.log("Bingo Habesha server running on port", PORT);
+  });
+}
+
+startServer().catch((err) => {
+  console.error("Database startup failed:", err);
+  process.exit(1);
 });
