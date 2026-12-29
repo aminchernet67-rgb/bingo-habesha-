@@ -540,85 +540,123 @@ app.post("/api/reserve", async (req, res) => {
     client.release();
   }
 });
-app.post("/api/wallet/deposit", async (req, res) => {
-  const { playerId, amount, target = "play" } = req.body || {};
-  const numericAmount = Number(amount);
+app.post("/api/wallet/deposit/init", async (req, res) => {
+  const client = await pool.connect();
+  try {
+    const playerId = String(req.body.playerId || "").trim();
+    const amount = Number(req.body.amount);
+    const walletTarget = String(req.body.walletTarget || req.body.target || "PLAY").toUpperCase();
+    if (!playerId || !Number.isFinite(amount) || amount <= 0 || !["PLAY", "MAIN"].includes(walletTarget)) {
+      return res.status(400).json({ ok: false, error: "Invalid deposit request" });
+    }
+    await client.query("BEGIN");
+    const u = await client.query("SELECT id FROM public.users WHERE telegram_id = $1 FOR UPDATE", [playerId]);
+    if (!u.rowCount) { await client.query("ROLLBACK"); return res.status(404).json({ ok: false, error: "User not found" }); }
+    const reference = `DEP-${Date.now()}-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
+    const tx = await client.query(
+      "INSERT INTO public.wallet_transactions (player_id, tx_type, amount, wallet_target, status, reference) VALUES ($1,'DEPOSIT',$2,$3,'PENDING',$4) RETURNING id, status, reference",
+      [u.rows[0].id, amount, walletTarget, reference]
+    );
+    await client.query("COMMIT");
+    return res.status(201).json({ ok: true, reference, transaction: tx.rows[0] });
+  } catch (err) {
+    await client.query("ROLLBACK").catch(() => {});
+    console.error("POST /api/wallet/deposit/init error:", err);
+    return res.status(500).json({ ok: false, error: "Deposit init failed" });
+  } finally { client.release(); }
+    });
 
-  if (!playerId || !Number.isFinite(numericAmount) || numericAmount <= 0) {
-    return res.status(400).json({ ok: false, error: "Invalid deposit request" });
+app.post("/api/wallet/deposit/callback", async (req, res) => {
+  const providedSecret =
+    req.get("x-webhook-secret") ||
+    req.get("X-Webhook-Secret") ||
+    req.headers["x-webhook-secret"] ||
+    "";
+  const expectedSecret = process.env.PAYMENT_WEBHOOK_SECRET || "";
+
+  const a = Buffer.from(String(providedSecret));
+  const b = Buffer.from(String(expectedSecret));
+  if (!expectedSecret || a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    return res.status(401).json({ ok: false, error: "Invalid webhook secret" });
   }
 
   const client = await pool.connect();
   try {
-    await client.query("BEGIN");
+    const reference = String(req.body.reference || "").trim();
+    const status = String(req.body.status || "SUCCESS").toUpperCase();
 
-    const column = target === "main" ? "main_balance" : "balance";
-    const walletRes = await client.query(
-      `UPDATE wallets
-       SET ${column} = COALESCE(${column}, 0) + $1
-       WHERE player_id = $2
-       RETURNING player_id, balance, main_balance`,
-      [numericAmount, playerId]
-    );
-
-    if (walletRes.rowCount === 0) {
-      await client.query("ROLLBACK");
-      return res.status(404).json({ ok: false, error: "Wallet not found" });
+    if (!reference) {
+      return res.status(400).json({ ok: false, error: "reference is required" });
     }
 
-   await client.query(
-  `INSERT INTO public.wallet_transactions (player_id, tx_type, amount, wallet_target, status)
-   VALUES ($1, 'CREDIT', $2, $3, 'COMPLETED')`,
-  [playerId, numericAmount, target.toUpperCase()]
-); 
+    await client.query("BEGIN");
+
+    const txRes = await client.query(
+      `SELECT id, player_id, amount, wallet_target, status, reference
+       FROM public.wallet_transactions
+       WHERE reference = $1
+       FOR UPDATE`,
+      [reference]
+    );
+
+    if (txRes.rowCount === 0) {
+      await client.query("ROLLBACK");
+      return res.status(404).json({ ok: false, error: "Transaction not found" });
+    }
+
+    const tx = txRes.rows[0];
+
+    if (tx.status === "COMPLETED") {
+      const userRes = await client.query(
+        "SELECT id, telegram_id, balance FROM public.users WHERE id = $1",
+        [tx.player_id]
+      );
+      await client.query("COMMIT");
+      return res.status(200).json({
+        ok: true,
+        idempotent: true,
+        status: "COMPLETED",
+        reference,
+        balance: userRes.rows[0]?.balance,
+      });
+    }
+
+    if (status !== "SUCCESS" && status !== "COMPLETED") {
+      await client.query(
+        "UPDATE public.wallet_transactions SET status = 'FAILED' WHERE id = $1",
+        [tx.id]
+      );
+      await client.query("COMMIT");
+      return res.status(200).json({ ok: true, status: "FAILED", reference });
+    }
+
+    await client.query(
+      "UPDATE public.wallet_transactions SET status = 'COMPLETED' WHERE id = $1",
+      [tx.id]
+    );
+
+    const balRes = await client.query(
+      `UPDATE public.users
+       SET balance = balance + $1
+       WHERE id = $2
+       RETURNING id, telegram_id, balance`,
+      [tx.amount, tx.player_id]
+    );
+
     await client.query("COMMIT");
-    const w = walletRes.rows[0];
     return res.status(200).json({
       ok: true,
-      playWalletBalance: Number(w.balance),
-      mainWalletBalance: Number(w.main_balance ?? 0)
-    });
-  } catch (err) {
-    try { await client.query("ROLLBACK"); } catch (_) {}
-    console.error("POST /api/wallet/deposit error:", err);
-    return res.status(500).json({ ok: false, error: "Deposit failed" });
-  } finally {
-    client.release();
-  }
-});
-app.post("/api/wallet/deposit/init", async (req, res) => {
-  const { playerId, amount, walletTarget = "PLAY" } = req.body || {};
-  const numericAmount = Number(amount);
-  const target = String(walletTarget).toUpperCase() === "MAIN" ? "MAIN" : "PLAY";
-
-  if (!playerId || !Number.isFinite(numericAmount) || numericAmount <= 0) {
-    return res.status(400).json({ ok: false, error: "Invalid deposit request" });
-  }
-
-  const reference = `DEP-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-  const client = await pool.connect();
-
-  try {
-    await client.query("BEGIN");
-    await client.query(
-      `INSERT INTO public.wallet_transactions
-         (player_id, tx_type, amount, wallet_target, status, reference)
-       VALUES ($1, 'CREDIT', $2, $3, 'PENDING', $4)`,
-      [playerId, numericAmount, target, reference]
-    );
-    await client.query("COMMIT");
-
-    return res.status(201).json({
-      ok: true,
-      status: "PENDING",
+      idempotent: false,
+      status: "COMPLETED",
       reference,
-      amount: numericAmount,
-      walletTarget: target
+      balance: balRes.rows[0].balance,
     });
   } catch (err) {
-    try { await client.query("ROLLBACK"); } catch (_) {}
-    console.error("POST /api/wallet/deposit/init error:", err);
-    return res.status(500).json({ ok: false, error: "Failed to create pending deposit" });
+    try {
+      await client.query("ROLLBACK");
+    } catch (_) {}
+    console.error("POST /api/wallet/deposit/callback error:", err);
+    return res.status(500).json({ ok: false, error: "Deposit callback failed" });
   } finally {
     client.release();
   }
