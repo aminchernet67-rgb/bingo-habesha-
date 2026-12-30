@@ -549,6 +549,20 @@ app.post("/api/reserve", async (req, res) => {
     client.release();
   }
 });
+function normalizePhone(input) {
+  const digits = String(input || "").replace(/\D/g, "");
+  if (!digits) return "";
+  if (digits.startsWith("251") && digits.length === 12) {
+    return "0" + digits.slice(3);
+  }
+  if (digits.startsWith("9") && digits.length === 9) {
+    return "0" + digits;
+  }
+  if (digits.startsWith("0") && digits.length === 10) {
+    return digits;
+  }
+  return digits;
+}
 app.post("/api/wallet/deposit", (req, res, next) => {
   req.url = "/api/wallet/deposit/init";
   return app._router.handle(req, res, next);
