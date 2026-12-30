@@ -556,14 +556,41 @@ app.post("/api/wallet/deposit", (req, res, next) => {
 app.post("/api/wallet/deposit/init", async (req, res) => {
   const client = await pool.connect();
   try {
-    const playerId = String(req.body.playerId || "").trim();
+    const rawLookup = String(
+      req.body.playerId || req.body.phone || ""
+    ).trim();
+    const playerId = rawLookup;
     const amount = Number(req.body.amount);
-    const walletTarget = String(req.body.walletTarget || req.body.target || "PLAY").toUpperCase();
-    if (!playerId || !Number.isFinite(amount) || amount <= 0 || !["PLAY", "MAIN"].includes(walletTarget)) {
-      return res.status(400).json({ ok: false, error: "Invalid deposit request" });
+    const walletTarget = String(req.body.walletTarget || "MAIN").trim();
+    const receiverPhone = String(
+      process.env.TELEBIRR_RECEIVER_PHONE || ""
+    ).trim();
+
+    if (!playerId || !Number.isFinite(amount) || amount <= 0) {
+      return res.status(400).json({ ok: false, error: "Invalid request" });
     }
+
     await client.query("BEGIN");
-    const u = await client.query("SELECT id FROM public.users WHERE telegram_id = $1 FOR UPDATE", [playerId]);
+
+    const normalizedPhone = normalizePhone(rawLookup);
+    const digitsOnly = rawLookup.replace(/\D/g, "");
+    const e164Phone = normalizedPhone
+      ? "+251" + normalizedPhone.slice(1)
+      : "";
+    const digitsAlt = normalizedPhone
+      ? "251" + normalizedPhone.slice(1)
+      : "";
+
+    const u = await client.query(
+      `SELECT id
+       FROM users
+       WHERE id::text = $1
+          OR phone = $1
+          OR ($2 <> '' AND phone = $2)
+          OR ($3 <> '' AND regexp_replace(COALESCE(phone, ''), '\\D', '', 'g') IN ($3, $4))
+       LIMIT 1`,
+      [rawLookup, e164Phone, normalizedPhone, digitsAlt]
+    );
     if (!u.rowCount) { await client.query("ROLLBACK"); return res.status(404).json({ ok: false, error: "User not found" }); }
     const reference = `DEP-${Date.now()}-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
     const tx = await client.query(
