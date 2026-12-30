@@ -549,6 +549,10 @@ app.post("/api/reserve", async (req, res) => {
     client.release();
   }
 });
+app.post("/api/wallet/deposit", (req, res, next) => {
+  req.url = "/api/wallet/deposit/init";
+  return app._router.handle(req, res, next);
+});
 app.post("/api/wallet/deposit/init", async (req, res) => {
   const client = await pool.connect();
   try {
