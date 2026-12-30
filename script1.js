@@ -591,8 +591,8 @@ app.post("/api/wallet/deposit/callback", async (req, res) => {
 
   const client = await pool.connect();
   try {
-    const reference = String(req.body.reference || "").trim();
-    const status = String(req.body.status || "SUCCESS").toUpperCase();
+    const reference = String(req.body?.reference || "").trim();
+    const status = String(req.body?.status || "SUCCESS").toUpperCase();
 
     if (!reference) {
       return res.status(400).json({ ok: false, error: "reference is required" });
@@ -614,19 +614,23 @@ app.post("/api/wallet/deposit/callback", async (req, res) => {
     }
 
     const tx = txRes.rows[0];
+    const isMain = String(tx.wallet_target || "").toUpperCase() === "MAIN";
+    const balanceCol = isMain ? "main_balance" : "balance";
 
     if (tx.status === "COMPLETED") {
       const userRes = await client.query(
-        "SELECT id, telegram_id, balance FROM public.users WHERE id = $1",
+        "SELECT id, telegram_id, balance, main_balance FROM public.users WHERE id = $1",
         [tx.player_id]
       );
       await client.query("COMMIT");
+      const u = userRes.rows[0];
       return res.status(200).json({
         ok: true,
         idempotent: true,
         status: "COMPLETED",
         reference,
-        balance: userRes.rows[0]?.balance,
+        balance: u?.balance,
+        mainWalletBalance: u?.main_balance,
       });
     }
 
@@ -646,26 +650,28 @@ app.post("/api/wallet/deposit/callback", async (req, res) => {
 
     const balRes = await client.query(
       `UPDATE public.users
-       SET balance = balance + $1
+       SET ${balanceCol} = COALESCE(${balanceCol}, 0) + $1
        WHERE id = $2
-       RETURNING id, telegram_id, balance`,
+       RETURNING id, telegram_id, balance, main_balance`,
       [tx.amount, tx.player_id]
     );
 
     await client.query("COMMIT");
+    const u = balRes.rows[0];
     return res.status(200).json({
       ok: true,
       idempotent: false,
       status: "COMPLETED",
       reference,
-      balance: balRes.rows[0].balance,
+      balance: u?.balance,
+      mainWalletBalance: u?.main_balance,
     });
   } catch (err) {
     try {
       await client.query("ROLLBACK");
     } catch (_) {}
     console.error("POST /api/wallet/deposit/callback error:", err);
-    return res.status(500).json({ ok: false, error: "Deposit callback failed" });
+    return res.status(500).json({ ok: false, error: "Callback processing failed" });
   } finally {
     client.release();
   }
